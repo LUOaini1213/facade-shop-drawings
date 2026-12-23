@@ -117,7 +117,8 @@ buys 21.8% less bar length than with the 6,000 / 6,500 mm bars, 9,508.80 m inste
 (24.1% less by mass, because the saving is almost all mullion). **The margin is 10 mm**: with an
 end trim of 31 mm, or a machining allowance of 6 mm more per mullion, two mullions no longer fit
 in the bar. The saving is then almost gone (12,154.80 m against 12,162.00 m at that trim).
-The 7,800 mm case is also the only one where FFD loses (+3.19%): it opens every bar at the longest length and fills fewer, longer bars.
+The 7,800 mm case is also the only one where FFD loses (+3.19%): it opens every bar at the longest
+length and fills fewer, longer bars.
 
 ## Checks (run in CI on every push)
 
@@ -129,8 +130,8 @@ The 7,800 mm case is also the only one where FFD loses (+3.19%): it opens every 
   count implied by facade-bim's frame mass. Each infill zone height times the daylight width must
   reproduce facade-bim's per-panel vision, spandrel, louvre and door areas. The check also covers
   panel-block member rectangles, overall dimensions sitting on the panel edges, section blocks and
-  their spacing, the infill drawn above the stack joint, title-block attributes, member-schedule text, required layers and blocks, and a
-  clean `ezdxf` audit.
+  their spacing, the infill drawn above the stack joint, title-block attributes, member-schedule
+  text, required layers and blocks, and a clean `ezdxf` audit.
 - **Cutting list**. Member lengths times facade-bim's linear masses reproduce its frame aluminium for
   every one of the 810 panels, for every type, and in total (34,386.02 kg, as in the take-off). In
   every plan, each member mark is cut exactly once, every bar is a stock length and is not
@@ -141,7 +142,8 @@ The 7,800 mm case is also the only one where FFD loses (+3.19%): it opens every 
   equally optimal plans can differ between solver builds.
 - **README numbers** (`scripts/check_readme.py`): every table and figure above is regenerated from
   `out/` and the pinned inputs, wherever it is quoted. Any other number in this file must be a
-  declared input, such as a stock length or a config constant.
+  declared input, such as a stock length or a config constant. One gap remains: an input, or
+  one of several copies of a result, can be swapped for another input value without the check noticing.
 - **Mutation check** (`scripts/mutation_check.py`): 22 planted bugs, one at a time, in members,
   cutting, drawing, checker and build code. Each one must make the test suite fail.
 
