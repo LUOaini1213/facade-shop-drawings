@@ -20,7 +20,7 @@ from . import upstream
 SHEET_W, SHEET_H = 420, 297
 ELEV_SCALE = 20
 SECT_SCALE = 5
-REV = "P1"
+REV = "P2"        # P2: infill above the stack joint in section B drawn per panel type
 STATUS = "INDICATIVE - NOT FOR CONSTRUCTION"
 WALL = 3          # wall thickness of the simplified hollow-box profiles (mm)
 LF = chr(10)
@@ -213,8 +213,18 @@ def sheet(ptype, w, h, qty, src):
     _rect(msp, bx + 20 * s5, by - 160 * s5, bx + 26 * s5, by, "INFILL")              # spandrel glass
     _rect(msp, bx + 100 * s5, by - 160 * s5, bx + 150 * s5, by, "INFILL")            # insulation
     _rect(msp, bx + 150 * s5, by - 160 * s5, bx + 153 * s5, by, "INFILL")            # back pan
+    # Above the joint: this type's own lowest infill. The ground-floor door unit has
+    # no panel below it, so its stack joint is at the head, under a U2 vision zone.
     up = by + (2 * th + jt) * s5
-    _rect(msp, bx + 20 * s5, up, bx + (20 + IGU) * s5, up + 160 * s5, "GLAZING")
+    above = "vision" if stack[1][0] == "door" else stack[1][0]
+    if above == "spandrel":
+        for d0, d1 in ((20, 26), (100, 150), (150, 153)):
+            _rect(msp, bx + d0 * s5, up, bx + d1 * s5, up + 160 * s5, "INFILL")
+    else:
+        _rect(msp, bx + 20 * s5, up, bx + (20 + IGU) * s5, up + 160 * s5, "GLAZING")
+    _text(msp, {"vision": "IGU 6+12A+6", "louver": "LOUVRE (outline only)",
+                "spandrel": "spandrel: glass / insulation / back pan"}[above],
+          bx + dep * s5 + 3, up + 80 * s5, 2.0)
     _dim(msp, (bx, by), (bx, by + th * s5), (bx - 10, by), SECT_SCALE, angle=90)
     _dim(msp, (bx, by + th * s5), (bx, by + (th + jt) * s5), (bx - 10, by), SECT_SCALE, angle=90)
     _dim(msp, (bx, by + (th + jt) * s5), (bx, up), (bx - 10, by), SECT_SCALE, angle=90)

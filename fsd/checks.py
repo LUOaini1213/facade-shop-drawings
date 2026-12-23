@@ -20,6 +20,12 @@ REQUIRED_LAYERS = {"BORDER", "TITLE", "FRAME", "GLAZING", "INFILL", "DIMS", "TEX
 REQUIRED_BLOCKS = {"FSD_TITLE", "FSD_MULLION", "FSD_TRANSOM"}
 ELEV, SECT = 20, 5
 AREA_COLS = ("vision_igu_m2", "spandrel_m2", "louver_m2", "door_glass_m2")
+# Section B, infill above the stack joint: note text and depth ranges (mm from outside)
+SECTION_B = {
+    "vision": ("IGU 6+12A+6", [(20, 44)]),
+    "louver": ("LOUVRE (outline only)", [(20, 44)]),
+    "spandrel": ("spandrel: glass / insulation / back pan", [(20, 26), (100, 150), (150, 153)]),
+}
 
 
 def _read_csv(path):
@@ -40,7 +46,9 @@ def expected_types():
         if abs(n_h - round(n_h)) > 1e-3:
             raise ValueError("%s: frame mass does not invert to whole members" % p["pid"])
         areas = sorted(float(p[k]) for k in AREA_COLS if float(p[k]) > 0)
-        rec = {"w": w, "h": h, "net": net, "n_h": int(round(n_h)), "areas": areas}
+        above = ("vision" if float(p["vision_igu_m2"]) else
+                 "louver" if float(p["louver_m2"]) else "spandrel")
+        rec = {"w": w, "h": h, "net": net, "n_h": int(round(n_h)), "areas": areas, "above": above}
         if t in out:
             if {k: out[t][k] for k in rec} != rec:
                 raise ValueError("type %s is not uniform" % t)
@@ -155,6 +163,21 @@ def check_drawing(path, ptype, exp, c):
         a, b = sorted(getattr(i.dxf.insert, axis) for i in refs)
         if abs((b - a) - gap * s5) > 1e-9:
             fails.append("%s spacing %.3f != %.3f" % (name, (b - a) / s5, gap))
+
+    # infill above the stack joint must be one the panel type has
+    trs = [i.dxf.insert for i in msp.query("INSERT") if i.dxf.name == "FSD_TRANSOM"]
+    if trs:
+        x0, top = trs[0].x, max(i.y for i in trs) + th * s5
+        note, depths = SECTION_B[exp["above"]]
+        got = []
+        for e in msp.query("LWPOLYLINE"):
+            xs = [p[0] for p in e.get_points()]
+            if abs(min(p[1] for p in e.get_points()) - top) < 1e-6 and min(xs) >= x0 - 1e-6:
+                got.append((round((min(xs) - x0) / s5, 3), round((max(xs) - x0) / s5, 3)))
+        notes = [t.dxf.text for t in msp.query("TEXT")
+                 if t.dxf.insert.x > x0 + dep * s5 and t.dxf.insert.y > top and t.dxf.layer == "TEXT"]
+        if sorted(got) != depths or notes != [note]:
+            fails.append("section B above the joint: %s %s, expected %s %r" % (sorted(got), notes, depths, note))
 
     # --- title block ------------------------------------------------------
     tb = [i for i in msp.query("INSERT") if i.dxf.name == "FSD_TITLE"]
