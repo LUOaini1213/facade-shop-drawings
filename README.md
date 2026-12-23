@@ -13,6 +13,15 @@ on a fictional 8-storey office block.
 
 ![Shop drawing FSD-SD-104, entrance door unit](docs/img/FSD-SD-104.png)
 
+Main results, with 6,000 and 6,500 mm stock bars:
+
+- 3,962 members need 2,027 bars, 12,162.00 m purchased, 76.69% yield (74.51% by mass).
+- First-fit decreasing already gives that optimum, but the job is easy: 27 of the 29 instances
+  contain a single piece length.
+- The mullion lengths cause most of the waste. A hypothetical 7,800 mm bar would hold two typical
+  mullions and need 21.8% less bar length, but the margin is 10 mm.
+- Limits: box profiles, cut length equal to model length, assumed stock, kerf and trim.
+
 ## What it produces
 
 | Output | Files |
@@ -23,7 +32,8 @@ on a fictional 8-storey office block.
 | Cutting plans: bar-by-bar, every cut tagged with its member mark; one per panel type plus a pooled whole-job plan | `out/cutting/plan_U1.csv` ... `plan_U5.csv`, `out/cutting/plan_pooled.csv`, `out/cutting/cutting_sheets.pdf` |
 | FFD vs optimal comparison for every batch and profile; stock-length sensitivity | `out/cutting/summary.csv`, `out/cutting/stock_sensitivity.csv` |
 
-The shop-drawing PDF is rendered from the DXF files, so the PDF and the CAD files cannot disagree.
+The shop-drawing PDF is rendered from the DXF files. Each PDF stores the SHA-256 of the files it was
+drawn from, and a test fails if a committed PDF is older than them.
 
 ## Input
 
@@ -62,7 +72,7 @@ minimise purchased bar length, then the number of bars.
 
 ## Results
 
-Whole job, pooled per profile:
+Whole job, pooled per profile. Yield is member length over purchased bar length:
 
 | Profile | Pieces | Bars | Purchased (m) | Yield | FFD vs optimum |
 |---|---|---|---|---|---|
@@ -74,16 +84,21 @@ Whole job, pooled per profile:
 | **Total** | **3,962** | **2,027** | **12,162.00** | **76.69%** | **+0.00%** |
 
 - The optimal plan is 2,027 bars of 6,000 mm: 12,162.00 m purchased for 9,326.92 m of members,
-  yield 76.69%. The rest is offcut 2,774.73 m, kerf 19.81 m and end trim 40.54 m.
+  yield 76.69% (74.51% by mass, because mullions are heavier per metre and yield less). The rest
+  is offcut 2,774.73 m, kerf 19.81 m and end trim 40.54 m.
   The optimum uses 0 of 6,500 mm: the longer bar never pays on this job.
 - **FFD already reaches the optimum** on all 29 instances (29 of 29: five pooled profiles and
-  24 profile batches by panel type). Here the integer program does not save material; it proves
-  that no plan with these bars does better.
+  24 profile batches by panel type). This is weak evidence for FFD: 27 of the 29 instances contain
+  a single piece length, and the other two, pooled `MUL-L` and `MUL-R`, have the same demand
+  (4,480, 3,880 and 1,180 mm). The optimum can be checked by hand: 720 mullions longer than half
+  a bar need 720 bars, and 810 sills at four to a bar need 203. The integer program matters only
+  for the 7,800 mm case below.
 - The waste comes from the member lengths, not the algorithm. A typical 3,880 mm mullion leaves a
   2,095 mm offcut in a 6,000 mm bar, so mullions yield 68.38% while sills, heads and transoms
   (1,460 mm, four to a bar) reach 97.06-97.09%.
 - Cutting each panel type as its own batch needs 2,065 bars (12,390.00 m). Pooling the whole job
-  lets the 1,180 mm parapet mullions share bars with storey-height mullions and saves 38 bars (228.00 m).
+  saves 38 bars (228.00 m): 36 of the 38 because the parapet mullions share bars with
+  storey-height mullions, the rest from fewer part-filled bars of sills and heads.
 
 ![Pooled cutting sheet](docs/img/cutting_pooled.png)
 
@@ -98,8 +113,12 @@ Whole job, pooled per profile:
 
 7,800 mm is **hypothetical**: it is the shortest round length that takes two 3,880 mm mullions plus
 kerf and trim (7,790 mm). Whether a mill supplies it was not checked. With it, the optimal plan
-buys 21.8% less aluminium than with the 6,000 / 6,500 mm bars. It is also the only case
-where FFD loses (+3.19%): it opens every bar at the longest length and fills fewer, longer bars.
+buys 21.8% less bar length than with the 6,000 / 6,500 mm bars, 9,508.80 m instead of 12,162.00 m
+(24.1% less by mass, because the saving is almost all mullion). **The margin is 10 mm**: with an
+end trim of 31 mm, or a machining allowance of 6 mm more per mullion, two mullions no longer fit
+in the bar. The saving is then almost gone (12,154.80 m against 12,162.00 m at that trim).
+The 7,800 mm case is also the only one where FFD loses (+3.19%): it opens every bar at the longest
+length and fills fewer, longer bars.
 
 ## Checks (run in CI on every push)
 
@@ -111,8 +130,8 @@ where FFD loses (+3.19%): it opens every bar at the longest length and fills few
   count implied by facade-bim's frame mass. Each infill zone height times the daylight width must
   reproduce facade-bim's per-panel vision, spandrel, louvre and door areas. The check also covers
   panel-block member rectangles, overall dimensions sitting on the panel edges, section blocks and
-  their spacing, title-block attributes, member-schedule text, required layers and blocks, and a
-  clean `ezdxf` audit.
+  their spacing, the infill drawn above the stack joint, title-block attributes, member-schedule
+  text, required layers and blocks, and a clean `ezdxf` audit.
 - **Cutting list**. Member lengths times facade-bim's linear masses reproduce its frame aluminium for
   every one of the 810 panels, for every type, and in total (34,386.02 kg, as in the take-off). In
   every plan, each member mark is cut exactly once, every bar is a stock length and is not
@@ -122,9 +141,10 @@ where FFD loses (+3.19%): it opens every bar at the longest length and fills few
   with the committed ones. The cutting-plan CSVs are checked for validity rather than bytes, because
   equally optimal plans can differ between solver builds.
 - **README numbers** (`scripts/check_readme.py`): every table and figure above is regenerated from
-  `out/`. Any other number in this file must be a declared input, such as a stock length or a
-  config constant.
-- **Mutation check** (`scripts/mutation_check.py`): 21 planted bugs, one at a time, in members,
+  `out/` and the pinned inputs, wherever it is quoted. Any other number in this file must be a
+  declared input, such as a stock length or a config constant. One gap remains: an input, or
+  one of several copies of a result, can be swapped for another input value without the check noticing.
+- **Mutation check** (`scripts/mutation_check.py`): 22 planted bugs, one at a time, in members,
   cutting, drawing, checker and build code. Each one must make the test suite fail.
 
 ## Limitations
@@ -142,7 +162,7 @@ where FFD loses (+3.19%): it opens every bar at the longest length and fills few
 ## Reproduce
 
 ```bash
-python -m venv .venv && . .venv/bin/activate      # Python 3.11
+python -m venv .venv && . .venv/bin/activate      # Python 3.11; Git Bash on Windows: . .venv/Scripts/activate
 pip install -r requirements.txt
 python scripts/build.py              # regenerate out/ and docs/img/
 python scripts/check_outputs.py      # drawing + cutting-list checks

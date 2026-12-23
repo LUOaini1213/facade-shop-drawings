@@ -4,9 +4,10 @@ Two rules, both must hold:
 
 1. Every table and headline fact below, formatted from ``out/``, appears
    verbatim in the README.
-2. Every number token in the README (outside code blocks and links) is either
-   one of those recomputed values or a declared *input* (upstream config
-   constant, stock length, kerf, trim, view scale, drawing number).
+2. Once every occurrence of those texts is taken out, any number token left in
+   the README (outside code blocks and links) must be a declared *input*
+   (upstream config constant, stock length, kerf, trim, view scale, drawing
+   number). A result quoted twice is therefore checked in both places.
 
     python scripts/check_readme.py           # check
     python scripts/check_readme.py --print   # print the generated blocks
@@ -26,6 +27,7 @@ import ezdxf  # noqa: E402
 
 from fsd import cutting as X  # noqa: E402
 from fsd import drawings as D  # noqa: E402
+from fsd import members as M  # noqa: E402
 from fsd import upstream as U  # noqa: E402
 
 OUT = ROOT / "out"
@@ -108,6 +110,39 @@ def blocks_and_facts():
     hor_per_bar = Counter(Counter(r["bar"] for r in hor).values()).most_common(1)[0][0]
     s7 = [r for r in sens if r["stock_mm"].count("/") == 2][0]
     base = [r for r in sens if r["stock_mm"] == "6000/6500"][0]
+    # 7,800 mm case: by mass, and with an end trim that no longer leaves two mullions room
+    c, all_rows = U.config(), M.member_rows()
+    kg_m = {p: c["MULLION_KG_M" if p.startswith("MUL") else "TRANSOM_KG_M"] for p in M.PROFILES}
+    dem = {p: M.demand(all_rows, p) for p in M.PROFILES}
+
+    def bought(stock, trim=X.TRIM):
+        return {p: X.score(X.ilp(dem[p], stock, X.KERF, trim)[0], X.KERF, trim)["purchased_mm"]
+                for p in M.PROFILES}
+
+    def mass(b):
+        return sum(b[p] * kg_m[p] for p in b)
+
+    long_stock = X.STOCK + (7800,)
+    b0, b7 = bought(X.STOCK), bought(long_stock)
+    kg_save = 100.0 * (1 - mass(b7) / mass(b0))
+    trim_max = max(t for t in range(X.TRIM, 200) if X.fits((3880, 3880), 7800, X.KERF, t))
+    b7t, b0t = bought(long_stock, trim_max + 1), bought(X.STOCK, trim_max + 1)
+    extra = min(e for e in range(200) if not X.fits((3880 + e,) * 2, 7800))
+    # which of the instances mix piece lengths at all
+    batches = [(p, M.demand(all_rows, p, t)) for t in [None] + sorted({r["type"] for r in all_rows})
+               for p in M.PROFILES]
+    batches = [(p, d) for p, d in batches if d]
+    mixed = [p for p, d in batches if len(d) > 1]
+    if mixed != ["MUL-L", "MUL-R"] or dem["MUL-L"] != dem["MUL-R"]:
+        raise ValueError("README text on mixed-length instances no longer holds: %s" % mixed)
+    long_m = sum(q for l, q in dem["MUL-L"].items() if 2 * (l + X.KERF) > max(X.STOCK) - X.TRIM)
+    pool_bars = {r["profile"]: int(r["bars"]) for r in summ if r["batch"] == "ALL" and r["method"] == "ILP"}
+    type_bars = Counter()
+    for r in summ:
+        if r["batch"] != "ALL" and r["method"] == "ILP":
+            type_bars[r["profile"]] += int(r["bars"])
+    save_m = sum(type_bars[p] - pool_bars[p] for p in M.PROFILES if p.startswith("MUL"))
+    save_h = sum(type_bars[p] - pool_bars[p] for p in M.PROFILES if not p.startswith("MUL"))
     from mutation_check import MUTANTS
     facts = {
         "panels": "%s panels" % n(s["panels"]),
@@ -132,18 +167,34 @@ def blocks_and_facts():
         "bytype": "%s bars (%s m)" % (n(bt["bars"]), m(bt["purchased_mm"])),
         "saving": "saves %d bars (%s m)" % (bt["bars"] - p["bars"], m(bt["purchased_mm"] - p["purchased_mm"])),
         "s7_gap": "+%s%%" % s7["ffd_gap_pct"],
-        "s7_save": "%.1f%% less aluminium" % (100.0 * (1 - int(s7["ilp_purchased_mm"]) / int(base["ilp_purchased_mm"]))),
+        "s7_save": "%.1f%% less bar length" % (100.0 * (1 - int(s7["ilp_purchased_mm"]) / int(base["ilp_purchased_mm"]))),
+        "s7_kg": "%.1f%% less by mass" % kg_save,
+        "s7_len": "%s m instead of %s m" % (m(int(s7["ilp_purchased_mm"])), m(int(base["ilp_purchased_mm"]))),
+        "s7_margin": "margin is %d mm" % (7800 - 2 * (3880 + X.KERF) - X.TRIM),
+        "s7_trim": "end trim of %d mm" % (trim_max + 1),
+        "s7_extra": "%d mm more per mullion" % extra,
+        "s7_lost": "%s m against %s m" % (m(sum(b7t.values())), m(sum(b0t.values()))),
+        "y_kg": "%.2f%% by mass" % (100.0 * s["frame_alu_kg"] / (mass(b0) / 1000.0)),
+        "trivial": "%d of the %d instances contain a single piece length" % (
+            len(batches) - len(mixed), len(batches)),
+        "bound_m": "%d mullions longer than half a bar need %d bars" % (long_m, long_m),
+        "bound_h": "%d sills at four to a bar need %d" % (
+            sum(dem["SILL"].values()), -(-sum(dem["SILL"].values()) // hor_per_bar)),
+        "save_m": "%d of the %d" % (save_m, save_m + save_h),
+        "sizes3": "%s, %s and %s mm" % tuple(n(l) for l in sorted(dem["MUL-L"], reverse=True)),
+        "yield2": "%.2f%% yield" % p["yield_pct"],
+        "bars": "%s bars" % n(p["bars"]),
         "mutants": "%d planted bugs" % len(MUTANTS),
         "batches": "%d profile batches by panel type" % sum(1 for r in summ if r["batch"] != "ALL"
                                                             and r["method"] == "ILP"),
         "hor_len": "(%s mm, %s to a bar)" % (n(hor_len), WORDS[hor_per_bar]),
     }
     inputs = set()
-    c = U.config()
     for v in list(c.values()) + list(X.STOCK) + [X.KERF, X.TRIM, D.ELEV_SCALE, D.SECT_SCALE,
                                                   7800, 3880 + 3880, 2 * (3880 + X.KERF) + X.TRIM]:
         inputs |= {str(v), n(v) if isinstance(v, int) else str(v)}
     inputs |= {g["drawing_no"].split("-")[-1] for g in reg}
+    inputs |= {n(v) for u in U.panels() for v in (u["w_mm"], u["h_mm"])}     # panel sizes
     inputs |= {s["source_commit"][:7], "3.11", "1", "8"}
     # "3.11" = Python version; "1" from the scale notation 1:20 / 1:5; "8" = storeys of facade-bim's block
     return {"types": t_types, "pooled": t_pooled, "sens": t_sens}, facts, inputs
@@ -161,18 +212,24 @@ def prose(text):
     return text
 
 
+def quoted(text):
+    """The text as it may appear in the README: line breaks allowed between words,
+    and not as the tail or head of a longer number."""
+    return re.compile(r"(?<![\d,.])" + r"\s+".join(map(re.escape, text.split())) + r"(?!\d)")
+
+
 def check(readme):
     blocks, facts, inputs = blocks_and_facts()
     bad = []
     for k, v in list(blocks.items()) + list(facts.items()):
-        if v not in readme:
+        if not quoted(v).search(readme):
             bad.append("missing %s: %r" % (k, v))
-    allowed = set(inputs)
-    for v in list(blocks.values()) + list(facts.values()):
-        allowed |= set(NUM.findall(v.replace("**", " ")))
-    for tok in NUM.findall(prose(readme).replace("**", " ")):
+    rest = readme
+    for v in sorted(list(blocks.values()) + list(facts.values()), key=len, reverse=True):
+        rest = quoted(v).sub(" ", rest)
+    for tok in NUM.findall(prose(rest).replace("**", " ")):
         t = tok.rstrip(",")
-        if t not in allowed:
+        if t not in inputs:
             bad.append("number %r in README is not recomputed or a declared input" % t)
     return bad, len(facts), len(blocks)
 

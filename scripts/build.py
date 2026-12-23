@@ -164,11 +164,13 @@ def main():
         f.write(json.dumps(result, indent=1) + "\n")
 
     if not args.no_pdf:
-        img = ROOT / "docs" / "img"
+        # previews go to docs/img/ only for the committed build, never for --out DIR
+        img = ROOT / "docs" / "img" if out.resolve() == ROOT / "out" else out / "img"
         img.mkdir(parents=True, exist_ok=True)
         R.shop_pdf([out / r["file"] for r in reg], out / "drawings" / "shop_drawings.pdf",
                    preview=(3, img / "FSD-SD-104.png"))
         R.cutting_pdf(sheets, out / "cutting" / "cutting_sheets.pdf", X.KERF, X.TRIM,
+                      list((out / "cutting").glob("plan_*.csv")),
                       preview=(len(sheets) - 1, img / "cutting_pooled.png"))
     print(json.dumps(result, indent=1))
 

@@ -50,6 +50,14 @@ def test_pdfs_have_one_page_per_sheet():
     assert _pages(COMMITTED / "cutting" / "cutting_sheets.pdf") >= len(reg) + 1
 
 
+def test_pdfs_were_rendered_from_the_committed_files():
+    from fsd.render import source_digest
+    for pdf, src in (("drawings/shop_drawings.pdf", "drawings/*.dxf"),
+                     ("cutting/cutting_sheets.pdf", "cutting/plan_*.csv")):
+        want = source_digest(COMMITTED.glob(src))
+        assert want.encode() in (COMMITTED / pdf).read_bytes(), "%s is older than %s" % (pdf, src)
+
+
 # ---- the checker itself must catch tampering --------------------------------
 
 def _edit(path, fn):
@@ -91,6 +99,21 @@ def test_check_catches_wrong_schedule_text(built_copy):
     assert any("schedule" in f for f in checks.check_drawings(built_copy))
 
 
+def test_check_catches_wrong_infill_above_the_stack_joint(built_copy):
+    drawings = built_copy / "drawings"
+    _edit(drawings / "FSD-SD-103.dxf", lambda doc: [
+        setattr(t.dxf, "text", "IGU 6+12A+6") for t in doc.modelspace().query("TEXT")
+        if t.dxf.text == "LOUVRE (outline only)" and t.dxf.layer == "TEXT"])
+
+    def drop_back_pan(doc):
+        msp = doc.modelspace()
+        msp.delete_entity(max(msp.query("LWPOLYLINE[layer=='INFILL']"),
+                              key=lambda e: (e.get_points()[0][1], e.get_points()[0][0])))
+    _edit(drawings / "FSD-SD-105.dxf", drop_back_pan)
+    found = [f for f in checks.check_drawings(built_copy) if "above the joint" in f]
+    assert len(found) == 2
+
+
 def test_check_catches_cut_list_dropping_a_member(built_copy):
     p = built_copy / "cutting" / "plan_U3.csv"
     lines = p.read_text(encoding="utf-8").splitlines(keepends=True)
@@ -118,3 +141,6 @@ def test_readme_check_catches_changed_and_stray_numbers():
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     assert check_readme.check(text.replace("76.69%", "77.69%"))[0]
     assert check_readme.check(text + "\nWe saved 4,321 m.\n")[0]
+    # one of two occurrences changed to a value that is right elsewhere
+    assert text.count("810 panels") > 1
+    assert check_readme.check(text.replace("810 panels", "2,027 panels", 1))[0]

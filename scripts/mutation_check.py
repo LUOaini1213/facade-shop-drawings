@@ -50,6 +50,8 @@ MUTANTS = [
      '_rect(b, mw, z, mw + length, z + c["TRANSOM_H"] + 10, "FRAME")', "transom drawn 90 mm high"),
     ("M16", "fsd/drawings.py", '"TYPE": ptype, "QTY": "%d No." % qty,',
      '"TYPE": ptype, "QTY": "%d No." % (qty * 2),', "title block quantity wrong"),
+    ("M22", "fsd/drawings.py", '"vision" if stack[1][0] == "door" else stack[1][0]', '"vision"',
+     "section B shows an IGU on louvre and parapet sheets"),
     ("M17", "fsd/checks.py", 'if abs(kg_panel[p["pid"]] - p["frame_alu_kg"]) > 5e-4:',
      'if abs(kg_panel[p["pid"]] - p["frame_alu_kg"]) > 5e9:', "per-panel reconciliation disabled"),
     ("M18", "fsd/checks.py", '"SECTION", "CUTLINE", "SCHEDULE"}', '"SECTION", "SCHEDULE"}',
@@ -94,6 +96,9 @@ def main():
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--only", nargs="*")
     args = ap.parse_args()
+    unknown = set(args.only or ()) - {m[0] for m in MUTANTS}
+    if unknown or args.only == []:
+        ap.error("--only selects no such mutant: %s" % sorted(unknown))
     todo = [m for m in MUTANTS if not args.only or m[0] in args.only]
     _, base = run(None)                  # a kill only counts if the clean suite passes
     print("baseline (no mutation): %s" % base)
